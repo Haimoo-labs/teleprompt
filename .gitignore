@@ -1,0 +1,15 @@
+.DS_Store
+.vs/
+.gradle/
+node_modules/
+bin/
+obj/
+build/
+*.user
+*.apk
+*.exe
+*.dll
+*.bin
+*.jks
+*.keystore
+*.p12

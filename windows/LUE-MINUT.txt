@@ -1,0 +1,64 @@
+﻿KAMERAPROMPTI 0.3 · Windows-kokeilu
+
+Aloitus
+1. Valitse ZIP-tiedostolle Pura kaikki. Avaa puretusta kansiosta Kameraprompti.exe.
+2. Liitä käsikirjoitus tekstikenttään (Ctrl+A ja Ctrl+V). Valitse sama mikrofoni kuin Teamsissa.
+3. Jos käytät useita näyttöjä, siirrä editori läppärin näytölle. Paina Aloita esitys.
+4. Lue ylintä, vaalealla tekstillä korostettua riviä. Kolme seuraavaa riviä näkyvät sen alla.
+   Lukurivin oikeassa reunassa oleva ääniaalto näyttää valitun mikrofonin voimakkuuden.
+   Hiljaisuudessa aalto asettuu pisteiksi. Tavallinen rivinvaihto liukuu noin
+   0,3 sekunnissa. Kappaleen ohituksessa uusi kohta tulee samaan paikkaan lyhyellä häivytyksellä.
+   Paneeli pysyy näytön yläreunassa ja sen läpi voi klikata alla olevaa sovellusta.
+5. Palaa editoriin painamalla Ctrl+Alt+Enter tai valitsemalla Kameraprompti tehtäväpalkista.
+   Viimeisin tunnistettu ilmaus näkyy editorin alareunassa. Uusi esitys alkaa tekstin alusta.
+   Pidä alkuperäinen käsikirjoitus tallessa. Editorin teksti on muistissa sulkemiseen asti.
+
+Kokeile esimerkkitekstillä
+Sano ”mä avaan tästä tän tilauksen”. Pidä tauko. Kerro väliin jotain aivan muuta.
+Ohita sitten tuotteita koskeva lause ja sano ”tulostetaan lopuksi lähetysetiketti”.
+Seurannan pitäisi siirtyä viimeiseen, paketin noutamista koskevaan lauseeseen.
+Kokeile tämän jälkeen omia ilmaisuja ja kokonaisen kappaleen ohitusta.
+
+Puhe tunnistetaan paikallisesti lyhyissä jaksoissa. Teksti päivittyy yleensä lyhyessä
+puhetauossa tai muutaman sekunnin välein yhtäjaksoisen puheen aikana. Laskentaviive
+riippuu tietokoneesta. Samankaltaiset sanat, lausejärjestys ja tunnistettavat avainsanat
+auttavat löytämään kohdan. Täysin eri sanoilla kerrottu ajatus voi tarvita käsiohjausta.
+Kuulokkeet helpottavat oman puheen erottamista Teamsin muiden osallistujien äänistä.
+
+Ohjaus esityksen aikana
+Ctrl+Alt+P          Tauko ja jatko. Aallon tilalla näkyvä keltainen taukomerkki tarkoittaa taukoa.
+Ctrl+Alt+↓ / ↑      Siirry yksi rivi eteen tai taakse.
+Ctrl+Alt+Enter      Palaa editoriin ja sulje mikrofoni.
+Jos jokin pikanäppäin on toisen ohjelman käytössä, editoriin pääsee tehtäväpalkista.
+
+Teams-kokeilu (noin minuutti)
+1. Liity testikokoukseen läppärillä ja puhelimella tai pyydä toinen osallistuja mukaan.
+   Sulje ääni ja mikrofoni toisesta laitteesta.
+2. Valitse Teamsissa Jaa > Näyttö ja valitse läppärin koko näyttö.
+3. Avaa alla olevaan sovellukseen näkyvää sisältöä paneelin kohdalle. Käynnistä esitys.
+4. Tarkista toisen osallistujan näytöltä, näkyykö paneelin alta sama sisältö kokonaan.
+   Kokeile rivinvaihtoa. Sekä luettavan tekstin että tumman paneelin pitäisi puuttua jaosta.
+   Näkyvä teksti tai tyhjä musta suorakulmio tarkoittaa, ettei poissulkeminen toimi odotetusti.
+5. Jos haluat tarkistaa myös sovellusikkunan jaon, toista valitsemalla Jaa > Ikkuna.
+   Käytä ensimmäisessä kokeessa esimerkkitekstiä. Tarkista oma tavallinen jakotapasi.
+
+Ohjelma pyytää Windowsilta sekä editorin että lukupaneelin sulkemista kaappauksen
+ulkopuolelle (WDA_EXCLUDEFROMCAPTURE). Jos paneelin pyyntöä ei voida vahvistaa,
+paneelin alalaidassa näkyy teksti ”Näkyminen jaossa mahdollista”.
+Näkyvyys varmistuu vastaanottajan laitteella.
+
+Järjestelmä
+64-bittinen Windows 10 (versio 2004 tai uudempi) tai Windows 11, AVX2-yhteensopiva
+Intel- tai AMD-suoritin, .NET Framework 4.8 sekä Microsoft Visual C++ v14 Runtime x64.
+Pura kaikki tiedostot yhdessä. Ohjelma käyttää CPU:ta. Puhemalli sisältyy pakettiin.
+Mikrofonin ääni ja käsikirjoitus käsitellään muistissa omalla koneella.
+
+Jos mikrofoni puuttuu, salli Windowsin asetuksista mikrofonin käyttö työpöytäsovelluksille,
+kytke laite ja paina Päivitä lista. Jos puhekirjaston lataus epäonnistuu, tarkista että
+ZIP on purettu kokonaan ja asenna tarvittaessa Microsoftin virallinen x64-ajonaikaispaketti.
+https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist/
+
+Toteutus
+Käyttöliittymä on Windows Forms. Puhemoottori on whisper.cpp 1.8.3 ja malli on OpenAI
+Whisper Smallin monikielinen Q5_1-versio. Mikrofonin luku käyttää NAudio 2.2.1:tä.
+Lisenssit ovat Lisenssit-kansiossa. Prototyyppi on allekirjoittamaton.

@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#111620"><title>Kameraprompti</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<section class="dock" aria-label="Lukupaneeli"><canvas aria-hidden="true"></canvas><div class="marker"></div><div class="viewport"><div id="rows"></div></div></section>
+<div class="rail"><span id="counter"></span><div><button id="prev" aria-label="Edellinen rivi">Edellinen</button><button id="next" aria-label="Seuraava rivi">Seuraava</button></div></div>
+<h1>Kameraprompti</h1><div class="work">
+<label for="draft">Käsikirjoitus</label><textarea id="draft" rows="6" spellcheck="false"></textarea>
+<p class="help">Kirjoita tai liitä tekstisi. Avaa sivu iPhonen Safarissa ja pidä se näkyvissä lukemisen ajan.</p>
+<p class="permission">Kuuntelu käyttää Safarin suomenkielistä puheentunnistusta. Safari voi lähettää ääntä Applelle tunnistettavaksi.</p></div>
+<button id="listen" class="primary">Aloita kuuntelu</button><div class="readout"><strong id="status" role="status">Valmis lukemaan</strong><p id="heard" aria-live="off"></p></div>
+</main><script src="follow.js"></script><script src="app.js"></script></body></html>
