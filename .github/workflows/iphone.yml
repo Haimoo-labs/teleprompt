@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +17,7 @@ jobs:
           cd ios
           sw_vers
           ls /Applications | grep Xcode
-          export DEVELOPER_DIR="$(python3 -c 'import glob,re; print(max(glob.glob("/Applications/Xcode_*.app"),key=lambda x:list(map(int,re.findall(r"[0-9]+",x)))))')/Contents/Developer"
+          export DEVELOPER_DIR="$(python3 -c 'import glob,re; print(max(glob.glob("/Applications/Xcode_26.*.app"),key=lambda x:list(map(int,re.findall(r"[0-9]+",x)))))')/Contents/Developer"
           xcodebuild -version
           swift --version
           xcrun simctl list devices available

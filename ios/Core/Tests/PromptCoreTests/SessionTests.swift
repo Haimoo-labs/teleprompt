@@ -30,3 +30,27 @@ final class SessionTests: XCTestCase {
         }
     }
 }
+
+final class LibraryTests: XCTestCase {
+    func testDrafts() throws {
+        var library = Library()
+        library.add(Draft(title: "Intro", text: String(repeating: "coffee ", count: 27), language: "en-US"))
+        XCTAssertEqual(library.current.duration(at: 135), 12)
+        let intro = library.current
+        library.add(intro)
+        XCTAssertNotEqual(intro.id, library.current.id)
+        library.replace("Ensimmäinen kappale.\nJatka tästä.")
+        library.current.language = "fi-FI"
+        library.current.paragraph = 1
+        XCTAssertEqual(library.current.start, 2)
+        library.undo()
+        XCTAssertEqual(library.current.text, intro.text)
+        library.index = 2
+        library.remove()
+        library = try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(library))
+        library.undo()
+        XCTAssertEqual(library.current.start, 2)
+        XCTAssertEqual(library.current.language, "fi-FI")
+        XCTAssertEqual(library.drafts[1], intro)
+    }
+}
