@@ -1,0 +1,5 @@
+.cxx/
+.kotlin/
+local.properties
+app/vendor/
+app/src/main/assets/english.zip
