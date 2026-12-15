@@ -46,6 +46,8 @@ fun Context.button(label: String, fill: Int = control, click: () -> Unit) = Butt
     text = label
     isAllCaps = false
     textSize = 15f
+    setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
+    maxLines = 2
     minWidth = 0
     minimumWidth = 0
     minHeight = dp(48)
@@ -94,34 +96,9 @@ fun Context.sheet(title: String, content: LinearLayout.() -> Unit): Dialog {
     return dialog
 }
 
-class TextSettings(private val context: Context) {
-    private val prefs = context.getSharedPreferences(MainActivity.PREFERENCES, Context.MODE_PRIVATE)
-    val size get() = prefs.getInt("koko", 21).coerceIn(16, 32)
-
-    fun show(apply: (Int) -> Unit) = with(context) {
-        sheet("Tekstin koko") {
-            val value = label("", 17, accent, true).apply { gravity = Gravity.CENTER }
-            val sample = label("Katso kameraan ja lue omaan tahtiisi.", size, strong = true)
-            fun change(newSize: Int) {
-                val sp = newSize.coerceIn(16, 32)
-                prefs.edit().putInt("koko", sp).apply()
-                value.text = "$sp sp"
-                sample.textSize = sp.toFloat()
-                apply(sp)
-            }
-            item(sample, top = 16)
-            item(row().apply {
-                part(button("A−") { change(size - 1) }.apply { contentDescription = "Pienennä tekstiä" })
-                part(value)
-                part(button("A+") { change(size + 1) }.apply { contentDescription = "Suurenna tekstiä" })
-            }, top = 18)
-            value.text = "$size sp"
-        }
-    }
-}
-
 /** Pitää sisällön irti järjestelmäpalkeista ja näppäimistöstä. */
 fun View.padForSystemBars(padding: Int) {
+    setPadding(padding, padding, padding, padding)
     ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
         val bars = insets.getInsets(
             WindowInsetsCompat.Type.systemBars() or

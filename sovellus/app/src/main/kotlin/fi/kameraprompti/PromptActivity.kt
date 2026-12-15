@@ -3,6 +3,10 @@ package fi.kameraprompti
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentValues
+import android.content.Intent
+import android.provider.Settings
+import fi.kameraprompti.core.videoOutcome
+import fi.kameraprompti.core.audioWarning
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
@@ -88,21 +92,49 @@ class PromptActivity : ComponentActivity() {
 
     @Volatile private var mode = Mode.PROMPTER
 
+    private val prefs by lazy { getSharedPreferences(MainActivity.PREFERENCES, MODE_PRIVATE) }
+    private val countdown by lazy { TakeCountdown(main, overlay::countdown, ::startRecording) }
+    private var binding = false
+    private var audioFault = false
+    private var trackWarning = ""
+    private var loading = false
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (granted(Manifest.permission.RECORD_AUDIO)) listen() else show("Puheenseuranta tarvitsee mikrofonin.")
-        if (useCamera) {
-            if (granted(Manifest.permission.CAMERA)) bindCamera() else show("Kameraa ei voi käyttää ilman lupaa.")
+        connect()
+    }
+
+    private fun connect() {
+        val missing = when {
+            !granted(Manifest.permission.RECORD_AUDIO) -> "Mikrofonilupa puuttuu"
+            useCamera && !granted(Manifest.permission.CAMERA) -> "Kameralupa puuttuu"
+            else -> null
         }
+        if (missing != null) {
+            overlay.ready(false)
+            overlay.notice(missing, "Avaa asetukset") {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+            return
+        }
+        if (captureState.active || countdown.running) return
+        overlay.notice()
+        if (useCamera && videoCapture == null && !binding) bindCamera()
+        if (!modelReady && !loading) loadModel()
+        overlay.ready(modelReady && videoCapture != null)
+        listen()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        connect()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         useCamera = intent.getBooleanExtra(CAMERA, true)
         mode = if (useCamera) Mode.PREVIEW else Mode.PROMPTER
-        val preferences = getSharedPreferences(MainActivity.PREFERENCES, MODE_PRIVATE)
-        language = Language.fromCode(preferences.getString(MainActivity.LANGUAGE, null))
+        language = Language.fromCode(prefs.getString(MainActivity.LANGUAGE, null))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val script = preferences.getString(MainActivity.SCRIPT, MainActivity.DEMO) ?: MainActivity.DEMO
+        val script = prefs.getString(MainActivity.SCRIPT, MainActivity.DEMO) ?: MainActivity.DEMO
         buildLayout(script)
         onBackPressedDispatcher.addCallback(this) { closeScreen() }
         event("Istunto alkaa")
@@ -121,28 +153,35 @@ class PromptActivity : ComponentActivity() {
                 runOnUiThread { rejected(request, result, if (request.epoch != epoch) "istunto vaihtui" else "jono täynnä") }
             },
         )
+        restoreResult()
+        val needed = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (useCamera) add(Manifest.permission.CAMERA)
+        }
+        if (!needed.all(::granted)) {
+            permissions.launch(needed.toTypedArray())
+        }
+    }
+
+    private fun loadModel() {
+        loading = true
+        val script = prefs.getString(MainActivity.SCRIPT, MainActivity.DEMO) ?: MainActivity.DEMO
         show("Ladataan puhemallia…")
         lifecycleScope.launch {
             val error = withContext(Whisper.dispatcher) {
                 runCatching { if (streaming) english.load(applicationContext, script) else Whisper.load(assets) }.exceptionOrNull()
             }
+            loading = false
             if (error == null) {
                 modelReady = true
+                overlay.ready(videoCapture != null)
                 listen()
             } else {
                 event("Mallivirhe", detail = error.toString())
-                show("Puheentunnistus ei käynnistynyt. ${error.message}")
+                overlay.details.text = error.toString()
+                show("Malli ei ole valmis")
+                overlay.notice("Puhemalli ei latautunut", "Yritä uudelleen", ::connect)
             }
-        }
-
-        val needed = buildList {
-            add(Manifest.permission.RECORD_AUDIO)
-            if (useCamera) add(Manifest.permission.CAMERA)
-        }
-        if (needed.all(::granted)) {
-            if (useCamera) bindCamera()
-        } else {
-            permissions.launch(needed.toTypedArray())
         }
     }
 
@@ -162,6 +201,7 @@ class PromptActivity : ComponentActivity() {
                 }
             },
             close = ::closeScreen,
+            initialWord = prefs.getInt(MainActivity.START, 0),
         )
         root.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(root)
@@ -177,10 +217,10 @@ class PromptActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         started = true
-        listen()
     }
 
     override fun onPause() {
+        countdown.cancel()
         // Request stop before CameraX loses its lifecycle-bound source at ON_STOP.
         stopRecording(reason = "taustalle")
         super.onPause()
@@ -201,7 +241,8 @@ class PromptActivity : ComponentActivity() {
     }
 
     private fun listen() {
-        if (!started || captureState.stopping || captureState.closing || !modelReady || paused || microphone != null || !granted(Manifest.permission.RECORD_AUDIO)) return
+        if (countdown.running || !started || captureState.stopping || captureState.closing || !modelReady ||
+            paused || microphone != null || !granted(Manifest.permission.RECORD_AUDIO)) return
         stall.reset()
         meter.text = "Odotetaan ääntä…"
         latestDecision = "Ei osumaa"
@@ -226,7 +267,11 @@ class PromptActivity : ComponentActivity() {
             onMeter = { now, reading, silenced ->
                 runOnUiThread {
                     if (generation == epoch) {
-                        if (silenced) show("Mikrofoni ei välitä ääntä")
+                        if (source != Mode.RECORDING && (!useCamera || granted(Manifest.permission.CAMERA))) {
+                            overlay.signal(audioWarning(silenced, false))
+                        } else if (source == Mode.RECORDING && trackWarning.isEmpty()) {
+                            overlay.signal(if (silenced) "Seuranta ei saa ääntä" else "")
+                        }
                         meter.text = reading
                         event("Mikrofoni", now, reading)
                     }
@@ -237,7 +282,12 @@ class PromptActivity : ComponentActivity() {
                     if (generation == epoch) {
                         event("Mikrofonivirhe", detail = message)
                         stopListening()
-                        show(message)
+                        overlay.details.text = message
+                        show("Kuuntelu keskeytyi")
+                        overlay.notice("Mikrofoni ei vastaa", "Yritä uudelleen") {
+                            overlay.notice()
+                            listen()
+                        }
                     }
                 }
             },
@@ -245,7 +295,7 @@ class PromptActivity : ComponentActivity() {
         microphone = mic
         prompt.setListening(true)
         mic.start()
-        show("●  Kuuntelee")
+        show(if (prompt.aligner?.finished == true) "Teksti luettu" else "●  Kuuntelee")
     }
 
     private fun stopListening() {
@@ -270,7 +320,7 @@ class PromptActivity : ComponentActivity() {
 
     private fun swipe(delta: Int) {
         val aligner = prompt.aligner ?: return
-        aligner.moveTo(aligner.line + delta)
+        if (delta == CameraOverlay.RESET) aligner.startAt(0) else aligner.moveTo(aligner.line + delta)
         stopListening()
         listen()
         stall.reset()
@@ -337,6 +387,8 @@ class PromptActivity : ComponentActivity() {
     }
 
     private fun follow(request: Request, result: Result) {
+        if (request.mode == Mode.RECORDING && !captureState.confirmed)
+            return rejected(request, result, "kamera käynnistyy")
         val now = SystemClock.elapsedRealtime()
         if (expired(language, now - request.snapshot.audioEnd)) {
             prompt.aligner?.resetPartial()
@@ -365,11 +417,15 @@ class PromptActivity : ComponentActivity() {
             else -> outcome(update)
         }
         if (rejection != null) aligner.resetPartial()
-        if (recognition == null) show("Tunnistusvirhe. ${result.error}")
+        if (recognition == null) {
+            overlay.details.text = result.error
+            show("Seuranta epävarma")
+        }
         if (update != null) {
             overlay.heard.text = "Kuultu · ${update.shown}"
             if (update.progressed) {
                 stall.progress()
+                show("●  Kuuntelee")
                 prompt.follow()
                 overlay.progress()
             }
@@ -396,15 +452,22 @@ class PromptActivity : ComponentActivity() {
 
     private fun checkStall(speech: Boolean, now: Long) {
         if (microphone == null || prompt.aligner?.finished != false) return
-        if (stall.update(now, speech)) event(LogRow.STALL, now, "sana=${prompt.aligner?.position} viimeisin=$latestDecision")
+        if (stall.update(now, speech)) {
+            show("Etsii lukukohtaa")
+            event(LogRow.STALL, now, "sana=${prompt.aligner?.position} viimeisin=$latestDecision")
+        }
     }
 
     private fun bindCamera() {
         val view = preview ?: return
         if (!granted(Manifest.permission.CAMERA) || recording != null) return
-        overlay.recordButton.isEnabled = false
+        if (binding) return
+        binding = true
+        videoCapture = null
+        overlay.ready(false)
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
+            binding = false
             if (isDestroyed || isFinishing || captureState.active) return@addListener
             try {
                 val provider = future.get()
@@ -419,18 +482,37 @@ class PromptActivity : ComponentActivity() {
                 provider.unbindAll()
                 provider.bindToLifecycle(this, selector, cameraPreview, capture)
                 videoCapture = capture
-                overlay.recordButton.isEnabled = true
+                overlay.ready(modelReady && granted(Manifest.permission.RECORD_AUDIO))
             } catch (error: Exception) {
-                show("Kamera ei käynnistynyt. ${error.message}")
+                event("Kameravirhe", detail = error.toString())
+                overlay.details.text = error.toString()
+                overlay.notice("Kamera ei käynnistynyt", "Yritä uudelleen", ::connect)
             }
         }, ContextCompat.getMainExecutor(this))
     }
 
-    @SuppressLint("MissingPermission")
-    private fun toggleRecording() {
+    private fun cancelCountdown() {
+        if (countdown.cancel()) listen()
+    }
+
+    private fun toggleRecording(newTake: Boolean) {
+        if (countdown.running) return cancelCountdown()
         if (captureState.active) return stopRecording()
+        if (videoCapture == null || !modelReady) return
+        stopListening()
+        paused = false
+        overlay.prepareTake(newTake)
+        show("Valmis")
+        countdown.start(overlay.settings.delay)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startRecording() {
+        if (!granted(Manifest.permission.RECORD_AUDIO) || !granted(Manifest.permission.CAMERA)) return connect()
         val capture = videoCapture ?: return
-        if (!granted(Manifest.permission.RECORD_AUDIO)) return show("Tallennus tarvitsee mikrofonin.")
+        audioFault = false
+        trackWarning = ""
+        overlay.notice()
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, "Kameraprompti-${System.currentTimeMillis()}")
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -439,21 +521,34 @@ class PromptActivity : ComponentActivity() {
         val options = MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             .setContentValues(values)
             .build()
-        stopListening()
         mode = Mode.RECORDING
         nextVideoMark = 0L
         captureState.begin()
         overlay.recording(true)
         event("Tallennuspyyntö")
+        // Attach the PCM consumer before CameraX can send its first buffer.
         listen()
         try {
             recording = capture.output.prepareRecording(this, options)
                 .withAudioEnabled()
                 .start(ContextCompat.getMainExecutor(this)) { recordEvent ->
                     val stats = recordEvent.recordingStats.audioStats
-                    microphone?.silenced = stats.audioState == AudioStats.AUDIO_STATE_SOURCE_SILENCED
-                    if (stats.hasError()) event("Ääniraitavirhe", detail = "CameraX ${stats.audioState}")
-                    if (recordEvent is VideoRecordEvent.Start) event("Tallennus alkoi")
+                    if (recordEvent is VideoRecordEvent.Start && !captureState.stopping) {
+                        captureState.started()
+                        overlay.confirmed()
+                        event("Tallennus alkoi")
+                    }
+                    val silenced = stats.audioState == AudioStats.AUDIO_STATE_SOURCE_SILENCED
+                    microphone?.silenced = silenced
+                    val warning = audioWarning(silenced, stats.hasError())
+                    if (trackWarning != warning) {
+                        trackWarning = warning
+                        overlay.notice(warning)
+                        if (warning.isNotEmpty()) {
+                            audioFault = true
+                            event("Ääniraitavirhe", detail = "CameraX ${stats.audioState}")
+                        }
+                    }
                     if (recordEvent is VideoRecordEvent.Status) {
                         val videoMs = recordEvent.recordingStats.recordedDurationNanos / 1_000_000
                         overlay.elapsed(videoMs)
@@ -471,12 +566,14 @@ class PromptActivity : ComponentActivity() {
             stopListening()
             mode = Mode.PREVIEW
             listen()
-            show("Tallennus ei käynnistynyt.")
+            overlay.details.text = error.toString()
+            overlay.notice("Tallennus ei käynnistynyt", "Yritä uudelleen") { toggleRecording(true) }
             return
         }
     }
 
     private fun closeScreen() {
+        if (countdown.running) return cancelCountdown()
         if (captureState.active) stopRecording(close = true, reason = "sulje") else finish()
     }
 
@@ -484,57 +581,105 @@ class PromptActivity : ComponentActivity() {
         if (!captureState.stop(close)) return
         event("Lopetuspyyntö", detail = reason)
         overlay.recording(true, stopping = true)
-        show("Viimeistellään videota…")
+        stopListening()
+        show("Tallennus päättyy")
         recording?.stop()
     }
 
     private fun recordingEnded(event: VideoRecordEvent.Finalize) {
         recording = null
-        captureState.finalized()
+        captureState.stop()
+        overlay.recording(true, stopping = true)
         val uri = event.outputResults.outputUri
         val duration = event.recordingStats.recordedDurationNanos / 1_000_000
-        val inactive = event.error == VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE
         event(if (event.hasError()) "Tallennusvirhe" else "Tallennus päättyi",
             detail = "CameraX ${event.error} kesto_ms=$duration tiedosto=${uri != Uri.EMPTY} syy=${event.cause?.javaClass?.simpleName}")
         stopListening()
-        mode = Mode.PREVIEW
-        overlay.recording(false)
-        if (paused) show("Teksti tauolla") else listen()
-        if (uri != Uri.EMPTY) inspectVideo(uri)
-        val message = when {
-            uri == Uri.EMPTY || duration == 0L -> "Tallennusta ei syntynyt"
-            inactive -> "Kamera sulkeutui · tarkista video"
-            event.hasError() -> "Tallennusvirhe ${event.error} · tarkista video"
-            else -> "Video tallennettu"
-        }
-        android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_LONG).show()
-        if (captureState.closing) finish()
-    }
-
-    /** Finalize can report an inactive source even when a playable partial file was saved. */
-    private fun inspectVideo(uri: Uri) {
         val app = applicationContext
         val line = (prompt.aligner?.line ?: 0) + 1
+        val fault = audioFault
+        // An inactive camera can still leave a playable partial file. Check both tracks.
         thread(name = "videon-tarkistus") {
+            var ms: Long? = null
+            var video = false
+            var audio = false
             val check = runCatching {
-                val reader = MediaMetadataRetriever()
-                try {
-                    reader.setDataSource(app, uri)
-                    val ms = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    val video = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)
-                    val audio = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
-                    "kesto_ms=$ms video=$video ääni=$audio"
-                } finally {
-                    reader.release()
+                if (uri != Uri.EMPTY) {
+                    val reader = MediaMetadataRetriever()
+                    try {
+                        reader.setDataSource(app, uri)
+                        video = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
+                        audio = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+                        ms = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    } finally {
+                        reader.release()
+                    }
                 }
             }
+            val detail = "CameraX ${event.error} kesto_ms=$ms video=$video ääni=$audio"
             MeasurementLog.append(app, LogRow("Videon tarkistus", Mode.RECORDING, language, line, line,
-                session = session, at = clock.unix(SystemClock.elapsedRealtime()), detail = check.getOrDefault(""),
+                session = session, at = clock.unix(SystemClock.elapsedRealtime()), detail = detail,
                 error = check.exceptionOrNull()?.javaClass?.simpleName.orEmpty()))
+            val message = if (uri == Uri.EMPTY) "Tallennusta ei syntynyt"
+                else videoOutcome(ms, video, audio, event.hasError(), fault) + (ms?.let { " · " + durationText(it) } ?: "")
+            if (uri != Uri.EMPTY) prefs.edit().putString("tulos", message).putString("video", uri.toString()).apply()
+            main.post {
+                captureState.finalized()
+                if (isDestroyed) return@post
+                mode = Mode.PREVIEW
+                overlay.details.text = detail
+                if (uri == Uri.EMPTY) overlay.notice(message, "Yritä uudelleen") { toggleRecording(true) }
+                else overlay.notice()
+                overlay.recording(false)
+                restoreResult()
+                if (captureState.closing) finish() else if (paused) show("Teksti tauolla") else listen()
+            }
         }
+    }
+
+    private fun restoreResult() {
+        if (!useCamera) return
+        val message = prefs.getString("tulos", null) ?: return
+        val uri = Uri.parse(prefs.getString("video", "").orEmpty())
+        overlay.saved(message, if (uri == Uri.EMPTY) null else ({
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            } catch (error: RuntimeException) {
+                overlay.details.text = error.toString()
+                overlay.notice("Videota ei voitu avata")
+            }
+        }))
     }
 
     companion object {
         const val CAMERA = "kamera"
+    }
+}
+
+internal class TakeCountdown(
+    private val main: Handler,
+    private val display: (Int) -> Unit,
+    private val record: () -> Unit,
+) : Runnable {
+    private var seconds = 0
+    val running get() = seconds > 0
+
+    fun start(delay: Int) {
+        seconds = delay
+        display(seconds)
+        if (running) main.postDelayed(this, 1000) else record()
+    }
+
+    override fun run() {
+        if (running) start(seconds - 1)
+    }
+
+    fun cancel(): Boolean {
+        if (!running) return false
+        main.removeCallbacks(this)
+        seconds = 0
+        display(0)
+        return true
     }
 }

@@ -21,3 +21,5 @@ python3 "$APP/test/fixtures.py"
 java -cp "$cp" Bench normal stereo fast word line repeat pause jump long silence unrelated > results
 python3 "$APP/test/check.py"
 java -cp "$cp" MotionReplay
+javac -d . -cp "$cp" "$APP/test/TakeReplay.java"
+java -cp "$cp" TakeReplay 1.5.0

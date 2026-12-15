@@ -8,7 +8,7 @@ package fi.kameraprompti.core
 class Aligner(val lines: List<String>) {
     private class Word(val text: String, val line: Int)
 
-    private class Match(val end: Int, val score: Double, val matched: Int)
+    private class Match(val end: Int, val score: Double, val matched: Int, val fresh: Int)
 
     private val words: List<Word> = lines.flatMapIndexed { line, text -> Words.tokens(text).map { Word(it, line) } }
     private val firstWord = IntArray(lines.size + 1).also { starts ->
@@ -39,6 +39,14 @@ class Aligner(val lines: List<String>) {
         resetPartial()
     }
 
+    fun startAt(word: Int) {
+        if (word !in words.indices) return moveTo(0)
+        position = word
+        line = words[word].line
+        finished = false
+        resetPartial()
+    }
+
     /** Preserve the next unread word when the same script wraps differently. */
     fun restoreAfterWrap(previous: Aligner) {
         if (lines.isEmpty()) return
@@ -50,11 +58,12 @@ class Aligner(val lines: List<String>) {
 
     val progress get() = if (words.isEmpty()) 0f else position.toFloat() / words.size
 
+    val lineWords get() = firstWord[line + 1] - firstWord[line]
+
     val lineProgress: Double
         get() {
             if (lines.isEmpty()) return 0.0
-            val count = firstWord[line + 1] - firstWord[line]
-            return (position - firstWord[line]).toDouble() / count.coerceAtLeast(1)
+            return (position - firstWord[line]).toDouble() / lineWords.coerceAtLeast(1)
         }
 
     private var tentativeEnd = -1
@@ -102,6 +111,11 @@ class Aligner(val lines: List<String>) {
         proposed = words[match.end].line
         if (match.end < position) return reject("jo luettu")
         if (!accepts(match)) return reject("heikko osuma")
+        // A revised suffix can borrow a strong score from words already read.
+        if (partial && match.end >= position + 2 && match.fresh < 3 && match.end != previousEnd) {
+            tentativeEnd = match.end
+            return reject("hyppy alustava")
+        }
         // A streaming decoder may predict the last word from just its first sounds.
         // Confirm this boundary with fresh PCM. An actual match on the next line also suffices.
         if (partial && match.end != previousEnd && match.end == firstWord[proposed + 1] - 1) {
@@ -159,10 +173,12 @@ class Aligner(val lines: List<String>) {
         if (width <= 0) return null
         var scores = DoubleArray(width + 1)
         var counts = IntArray(width + 1)
+        var support = IntArray(width + 1)
         var result: Match? = null
         for (i in heard.indices) {
             val nextScores = DoubleArray(width + 1)
             val nextCounts = IntArray(width + 1)
+            val nextSupport = IntArray(width + 1)
             val tail = TAIL_PENALTY * (heard.size - 1 - i)
             for (j in 1..width) {
                 val script = words[from + j - 1].text
@@ -171,24 +187,29 @@ class Aligner(val lines: List<String>) {
                 val step = if (matches) similarity * weight(script) else -MISMATCH
                 var score = scores[j - 1] + step
                 var count = counts[j - 1] + if (matches) 1 else 0
+                var fresh = support[j - 1] + if (matches && from + j - 1 >= position) 1 else 0
                 if (scores[j] - GAP > score) {
                     score = scores[j] - GAP
                     count = counts[j]
+                    fresh = support[j]
                 }
                 if (nextScores[j - 1] - GAP > score) {
                     score = nextScores[j - 1] - GAP
                     count = nextCounts[j - 1]
+                    fresh = nextSupport[j - 1]
                 }
                 if (score <= 0.0) continue
                 nextScores[j] = score
                 nextCounts[j] = count
+                nextSupport[j] = fresh
                 if (matches) {
-                    val candidate = Match(from + j - 1, score - tail, count)
+                    val candidate = Match(from + j - 1, score - tail, count, fresh)
                     if (better(candidate, result)) result = candidate
                 }
             }
             scores = nextScores
             counts = nextCounts
+            support = nextSupport
         }
         return result
     }
@@ -199,6 +220,9 @@ class Aligner(val lines: List<String>) {
         if (candidate.score < current.score - EPSILON) return false
         val ahead = candidate.end >= position
         val currentAhead = current.end >= position
+        // On an exact tie with the last phrase, wait for a distinguishing word.
+        if (ahead != currentAhead && minOf(candidate.end, current.end) == position - 1 &&
+            maxOf(candidate.end, current.end) > position + 1) return !ahead
         if (ahead != currentAhead) return ahead
         return if (ahead) candidate.end < current.end else candidate.end > current.end
     }

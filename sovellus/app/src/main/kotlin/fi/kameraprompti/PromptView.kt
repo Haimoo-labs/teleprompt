@@ -13,7 +13,7 @@ import fi.kameraprompti.core.PromptLayout
 import fi.kameraprompti.core.PromptMotion
 import fi.kameraprompti.core.Words
 
-/** Four rows near the lens. Playback controls live outside this non-interactive surface. */
+/** Reading area near the lens. Playback controls live outside this non-interactive surface. */
 class PromptView(
     context: Context,
     private val script: String,
@@ -31,7 +31,13 @@ class PromptView(
     private var lastSample = 0L
     private var previousDraw = 0L
     private var longestInterval = 0L
-    private var scales = FloatArray(0)
+    private var display = emptyList<Words.Row>()
+    private var left = 0f
+    private var lastPage = 0.0
+    var initialWord = 0
+    var maxPanelHeight = Int.MAX_VALUE
+    var reflowed: () -> Unit = {}
+    private val rowCount get() = textSettings.rows
     private val nextFrame = Runnable {
         scheduled = false
         if (motion.moving) invalidate()
@@ -46,9 +52,11 @@ class PromptView(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val prior = paint.textSize
         paint.textSize = promptSize()
-        val h = (4 * maxOf(paint.fontSpacing * 1.18f, paint.textSize * 1.43f)).toInt()
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), resolveSize(h, heightMeasureSpec))
+        val h = (rowCount * maxOf(paint.fontSpacing * 1.18f, paint.textSize * 1.43f)).toInt()
+        paint.textSize = prior
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), resolveSize(minOf(h, maxPanelHeight), heightMeasureSpec))
     }
 
     fun resize() {
@@ -64,13 +72,20 @@ class PromptView(
 
     fun follow() {
         val reader = aligner ?: return
-        motion.aim(rows.target(reader), SystemClock.uptimeMillis())
+        motion.aim(minOf(rows.target(reader), lastPage), SystemClock.uptimeMillis())
     }
 
     fun manualMove() {
         val reader = aligner ?: return
-        motion.jump(rows.target(reader))
+        jumpTo(reader)
         refresh()
+    }
+
+    private fun jumpTo(reader: Aligner) {
+        // Manual starts can place even the final paragraph at the lens.
+        val start = rows.pitch * reader.line
+        lastPage = maxOf(start, rows.pitch * (display.size - rowCount))
+        motion.jump(start)
     }
 
     fun setListening(active: Boolean) {
@@ -113,17 +128,19 @@ class PromptView(
         if (width <= 0 || height <= 0) return
         cancelFrame()
         paint.textSize = promptSize()
-        val available = width - 32 * density
-        val next = Aligner(Words.wrap(script) { paint.measureText(it) <= available })
-        scales = FloatArray(next.lines.size) { i ->
-            val measured = paint.measureText(next.lines[i])
-            if (measured > available) available / measured else 1f
-        }
-        aligner?.let(next::restoreAfterWrap)
+        val pitch = height.toFloat() / rowCount
+        if (paint.fontSpacing > pitch * .88f) paint.textSize *= pitch * .88f / paint.fontSpacing
+        val span = width * textSettings.width / 100f
+        left = (width - span) * textSettings.center / 100f
+        display = Words.rows(script) { paint.measureText(it) <= span - 32 * density }
+        val next = Aligner(display.map { it.spoken })
+        val previous = aligner
+        if (previous != null) next.restoreAfterWrap(previous) else next.startAt(initialWord)
         aligner = next
-        rows = PromptLayout(height, paint.fontSpacing)
+        rows = PromptLayout(height, paint.fontSpacing, rowCount)
         motion = PromptMotion(rows.pitch)
-        motion.jump(rows.target(next))
+        jumpTo(next)
+        reflowed()
         if (!listening) motion.pause()
         invalidate()
     }
@@ -138,26 +155,24 @@ class PromptView(
         val last = minOf(current.lines.lastIndex, first + (height / rows.pitch).toInt() + 2)
         val baseline = (paint.ascent() + paint.descent()) / 2
         canvas.save()
-        canvas.translate(0f, -shift.toFloat())
+        canvas.translate(left, -shift.toFloat())
         for (index in first..last) {
-            val text = current.lines[index]
+            val text = display[index].display
             val center = rows.center(index)
             val distance = (center - shift - rows.marker) / rows.pitch
             // Fade out the previous line before it clips at the top of the panel.
             val alpha = when {
-                distance < -0.25 -> (255 * (distance + 0.55) / 0.30).coerceIn(0.0, 255.0)
-                distance <= 0.45 -> 255.0
-                else -> (255 - (distance - 0.45) * 67).coerceAtLeast(80.0)
+                distance < -0.35 -> (255 * (distance + 0.65) / 0.30).coerceIn(0.0, 255.0)
+                distance <= 0.45 || (shift == lastPage && index == current.line) -> 255.0
+                else -> (255 - (distance - 0.45) * 53).coerceAtLeast(106.0)
             }
             paint.color = Color.argb(alpha.toInt(), 255, 255, 255)
-            paint.textScaleX = scales[index]
             canvas.drawText(text, 18 * density, center.toFloat() - baseline, paint)
-            paint.textScaleX = 1f
         }
         canvas.restore()
         paint.color = Color.rgb(154, 228, 200)
-        canvas.drawRect(7 * density, (rows.marker - rows.pitch * 0.3).toFloat(),
-            10 * density, (rows.marker + rows.pitch * 0.3).toFloat(), paint)
+        canvas.drawRect(left + 7 * density, (rows.marker - rows.pitch * 0.3).toFloat(),
+            left + 10 * density, (rows.marker + rows.pitch * 0.3).toFloat(), paint)
         drawn?.let {
             drawn = null
             it(SystemClock.elapsedRealtime())

@@ -31,3 +31,34 @@ class SessionTest {
         assertFalse(c.closing)
     }
 }
+
+class TakeTest {
+    @Test fun startAcknowledgedOnlyBeforeStop() {
+        val session = CaptureSession()
+        repeat(3) {
+            session.begin()
+            assertFalse(session.confirmed)
+            session.started()
+            assertTrue(session.confirmed)
+            session.stop()
+            session.finalized()
+            assertFalse(session.confirmed)
+        }
+        session.begin()
+        session.stop()
+        session.started()
+        assertFalse(session.confirmed)
+    }
+
+    @Test fun silenceIsNotAMicrophoneFaultAndTracksAreCheckedSeparately() {
+        assertEquals("", audioWarning(false, false))
+        assertEquals("Mikrofoni on mykistetty", audioWarning(true, true))
+        assertEquals("Ääniraita ei toimi", audioWarning(false, true))
+        assertEquals("Tallennettu", videoOutcome(3000, true, true, false, false))
+        assertEquals("Ääniraita puuttuu", videoOutcome(3000, true, false, false, false))
+        assertEquals("Kuvaraita puuttuu", videoOutcome(3000, false, true, false, false))
+        assertTrue(videoOutcome(3000, true, true, true, false).contains("Osittainen"))
+        assertTrue(videoOutcome(null, true, true, false, false).contains("tarkistaa"))
+        assertTrue(videoOutcome(3000, true, true, false, true).contains("ääni"))
+    }
+}
