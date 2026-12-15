@@ -198,6 +198,10 @@ final class LocalSpeech {
     }
 
     #if compiler(>=6.2)
+    private func enqueue(_ token: UUID, _ action: @escaping (LocalSpeech) -> Void) {
+        queue.async { if self.epoch == token { action(self) } }
+    }
+
     @available(iOS 26, *)
     private func analyze(_ locale: Locale, token: UUID) {
         let worker = Task { [weak self] in
@@ -210,21 +214,20 @@ final class LocalSpeech {
                     throw CocoaError(.featureUnsupported)
                 }
                 try await analyzer.start(inputSequence: stream)
-                queue.async {
-                    guard self.epoch == token else { input.finish(); return }
-                    self.feed = { [weak self] pcm in
-                        guard let audio = self?.copy.convert(pcm, to: format) else { return false }
+                enqueue(token) { service in
+                    service.feed = { [weak service] pcm in
+                        guard let audio = service?.copy.convert(pcm, to: format) else { return false }
                         if audio.frameLength == 0 { return true }
-                        if case .dropped = input.yield(AnalyzerInput(buffer: audio)) { self?.level(0, 0, 1) }
+                        if case .dropped = input.yield(AnalyzerInput(buffer: audio)) { service?.level(0, 0, 1) }
                         return true
                     }
                 }
                 for try await result in module.results {
                     let text = String(result.text.characters)
-                    queue.async { if self.epoch == token { self.deliver(text, result.isFinal, time: result.range.end.seconds) } }
+                    enqueue(token) { $0.deliver(text, result.isFinal, time: result.range.end.seconds) }
                 }
             } catch {
-                queue.async { if self.epoch == token { self.deliver("", true, error: "Paikallinen puhemalli ei vastaa") } }
+                enqueue(token) { $0.deliver("", true, error: "Paikallinen puhemalli ei vastaa") }
             }
             input.finish()
             await analyzer.cancelAndFinishNow()

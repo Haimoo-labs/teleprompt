@@ -22,7 +22,7 @@ struct Workspace: Codable, Equatable {
 
 struct Editor: View {
     @State private var work = Workspace()
-    @State private var error = ""
+    @State private var saveWarning = ""
     @State private var loaded = false
     @State private var active: Page?
     @State private var destination: Destination?
@@ -44,7 +44,7 @@ struct Editor: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         heading
-                        if !error.isEmpty { Text(error).foregroundStyle(.orange) }
+                        if !saveWarning.isEmpty { Text(saveWarning).foregroundStyle(.orange) }
                         manuscript.frame(minHeight: max(215, geo.size.height - 395))
                         HStack {
                             Button { active = .start } label: {
@@ -96,13 +96,13 @@ struct Editor: View {
             guard !loaded else { return }
             if FileManager.default.fileExists(atPath: Workspace.path.path) {
                 do { work = try JSONDecoder().decode(Workspace.self, from: Data(contentsOf: Workspace.path)) }
-                catch { error = "Luonnoksia ei voitu avata. Alkuperäinen tiedosto säilytetään."; return }
+                catch { saveWarning = "Luonnoksia ei voitu avata. Alkuperäinen tiedosto säilytetään."; return }
             }
             loaded = true
         }
         .onChange(of: work) { _, value in
             guard loaded else { return }
-            do { try value.save(); error = "" } catch { error = "Tallennus epäonnistui. Vapauta tilaa." }
+            do { try value.save(); saveWarning = "" } catch { saveWarning = "Tallennus epäonnistui. Vapauta tilaa." }
         }
         .sheet(item: $active) { page in
             switch page {
