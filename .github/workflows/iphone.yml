@@ -2,7 +2,7 @@ name: iPhone
 on:
   push:
     branches: [feat/kameraprompti-ios]
-    paths: ['ios/**/*.swift', 'ios/project.yml', 'ios/check.sh', '.github/workflows/iphone.yml']
+    paths: ['ios/**/*.swift', 'ios/project.yml', 'ios/check.sh', 'ios/*.py', '.github/workflows/iphone.yml']
 permissions:
   contents: read
 jobs:
@@ -21,7 +21,10 @@ jobs:
           xcodebuild -version
           swift --version
           xcrun simctl list devices available
-          which xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          echo "ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           bash check.sh
       - uses: actions/upload-artifact@v4
         if: always()

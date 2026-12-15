@@ -15,7 +15,7 @@ public struct Draft: Codable, Equatable, Identifiable {
     public var start: Int { Words.tokens(paragraphs.prefix(paragraph).joined(separator: " ")).count }
 }
 
-public struct Library: Codable {
+public struct Library: Codable, Equatable {
     public var drafts: [Draft]
     public var index = 0
     public var backup: Draft?
