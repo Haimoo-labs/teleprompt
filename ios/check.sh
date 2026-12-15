@@ -9,7 +9,7 @@ xcodebuild "${args[@]}" -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED
 device=$(xcrun simctl list devices available -j | python3 -c '
 import sys,json
 phones=[d for key,ds in json.load(sys.stdin)["devices"].items() if "iOS" in key for d in ds if d["name"].startswith("iPhone")]
-print(phones[-1]["udid"])')
+print(next((d for d in reversed(phones) if "Pro" in d["name"]),phones[-1])["udid"])')
 echo "Simulator $device"
 xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
 xcodebuild "${args[@]}" -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO test | tee output/test.log
