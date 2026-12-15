@@ -136,7 +136,8 @@ struct Editor: View {
             HStack {
                 PasteButton(payloadType: String.self) { items in
                     if let first = items.first { work.library.replace(first, pasted: true) }
-                }.buttonStyle(.bordered).tint(.mint)
+                }.buttonStyle(.bordered).tint(.mint).environment(\.locale, Locale(identifier: "fi-FI"))
+                    .accessibilityLabel("Liitä käsikirjoitus")
                 Spacer()
                 if work.library.backup != nil { Button("Kumoa") { work.library.undo() }.frame(minHeight: 44) }
             }

@@ -13,7 +13,7 @@ if [[ ${1:-all} == build ]]; then exit 0; fi
 device=$(xcrun simctl list devices available -j | python3 -c '
 import sys,json
 phones=[d for key,ds in json.load(sys.stdin)["devices"].items() if "iOS" in key for d in ds if d["name"].startswith("iPhone")]
-print(next((d for d in reversed(phones) if "SE" in d["name"]),phones[-1])["udid"])')
+print(next((d for d in phones if "SE" in d["name"]),phones[-1])["udid"])')
 echo "Simulator $device"
 xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
 result=0

@@ -35,9 +35,10 @@ final class Movie {
     private let writer: AVAssetWriter
     private var video: AVAssetWriterInput?
     private var audio: AVAssetWriterInput?
-    private var pending: [(CMSampleBuffer, Bool)] = []
+    private var pending: [Bool: [CMSampleBuffer]] = [:]
     private var last: [Bool: CMTime] = [:]
     private var partial = false
+    private(set) var written: [Bool: Int] = [:]
     private(set) var confirmed = false
     private let notify: (UUID, String) -> Void
 
@@ -72,20 +73,37 @@ final class Movie {
     }
 
     func append(_ sample: CMSampleBuffer, sound: Bool) {
+        guard writer.status == .unknown || writer.status == .writing else { mark("Kirjoitin pysähtyi"); return }
+        // Keep a short FIFO per track while the encoder is busy. Never wait on capture.
+        pending[sound, default: []].append(sample)
         if writer.status == .unknown {
             if sound && audio == nil { audio = input(for: sample, sound: true) }
             if !sound && video == nil { video = input(for: sample, sound: false) }
-            if pending.count < 24 { pending.append((sample, sound)) }
-            else { mark("Kuva tai ääni viivästyy") }
-            guard audio != nil, video != nil else { return }
-            guard writer.startWriting(), let first = pending.map({ $0.0.presentationTimeStamp }).min() else {
-                mark("Kirjoitus ei käynnistynyt")
-                return
+            if audio != nil && video != nil {
+                guard let first = pending.values.compactMap({ $0.first?.presentationTimeStamp }).min(),
+                      writer.startWriting() else {
+                    mark("Kirjoitus ei käynnistynyt")
+                    return
+                }
+                writer.startSession(atSourceTime: first)
             }
-            writer.startSession(atSourceTime: first)
-            for (buffer, kind) in pending { write(buffer, sound: kind) }
-            pending.removeAll()
-        } else { write(sample, sound: sound) }
+        }
+        drain()
+        if (pending[sound]?.count ?? 0) > (sound ? 40 : 6) {
+            pending[sound]?.removeLast()
+            mark(sound ? "Äänipuskuri täynnä" : "Kuvapuskuri täynnä")
+        }
+    }
+
+    private func drain() {
+        for kind in [true, false] {
+            guard let input = kind ? audio : video else { continue }
+            while let sample = pending[kind]?.first, writer.status == .writing, input.isReadyForMoreMediaData {
+                pending[kind]?.removeFirst()
+                write(sample, sound: kind, input: input)
+            }
+            if pending[kind]?.isEmpty == true { pending[kind] = nil }
+        }
     }
 
     func mark(_ reason: String) {
@@ -93,16 +111,16 @@ final class Movie {
         partial = true
     }
 
-    private func write(_ sample: CMSampleBuffer, sound: Bool) {
+    private func write(_ sample: CMSampleBuffer, sound: Bool, input: AVAssetWriterInput) {
         let pts = sample.presentationTimeStamp
         guard writer.status == .writing, pts.isNumeric,
               last[sound].map({ pts > $0 }) ?? true,
-              let input = sound ? audio : video, input.isReadyForMoreMediaData,
               input.append(sample) else {
             mark(sound ? "Ääniraidassa on katkos" : "Kuvan kirjoitus keskeytyi")
             return
         }
         if let prior = last[sound], (pts - prior).seconds > 0.25 { mark(sound ? "Äänessä on katkos" : "Kuvassa on katkos") }
+        written[sound, default: 0] += 1
         last[sound] = pts
         if !confirmed && last.count == 2 {
             confirmed = true
@@ -124,6 +142,12 @@ final class Movie {
             Task { completion(self.id, await Take.inspect(file, interrupted: damaged)) }
         }
         if writer.status == .writing {
+            let deadline = ProcessInfo.processInfo.systemUptime + 0.6
+            while !pending.isEmpty && writer.status == .writing && ProcessInfo.processInfo.systemUptime < deadline {
+                drain()
+                if !pending.isEmpty { Thread.sleep(forTimeInterval: 0.005) }
+            }
+            if !pending.isEmpty { mark("Loppu jäi kirjoittamatta") }
             video?.markAsFinished()
             audio?.markAsFinished()
             writer.finishWriting(completionHandler: inspect)

@@ -49,7 +49,9 @@ final class MediaTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(copy.convert(input, to: mono)).frameLength, 400)
         for interrupted in [false, true, false] {
             let id = UUID()
-            let movie = try Movie(id: id) { _,_ in }
+            let movie = try Movie(id: id) { _, issue in
+                XCTAssertTrue(issue.isEmpty, issue)
+            }
             for frame in 0..<36 {
                 movie.append(try tone(frame), sound: true)
                 movie.append(try image(frame), sound: false)
@@ -62,6 +64,8 @@ final class MediaTests: XCTestCase {
                     wait.resume(returning: take)
                 }
             }
+            XCTAssertEqual(movie.written[true], 36)
+            XCTAssertEqual(movie.written[false], 36)
             XCTAssertEqual(take.warning != nil, interrupted, take.warning ?? "")
             let reopened = await Take.inspect(take.url, interrupted: false)
             XCTAssertEqual(reopened.warning != nil, interrupted)
