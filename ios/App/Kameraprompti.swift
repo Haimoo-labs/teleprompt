@@ -25,8 +25,11 @@ struct Editor: View {
     @State private var error = ""
     @State private var loaded = false
     @State private var active: Page?
-    @State private var camera = false
-    @State private var show = false
+    @State private var destination: Destination?
+    private struct Destination: Identifiable {
+        let id = UUID()
+        let camera: Bool
+    }
     @State private var width: CGFloat = 340
     @FocusState private var editing: Bool
     private enum Page: String, Identifiable {
@@ -109,12 +112,12 @@ struct Editor: View {
             default: menu(page)
             }
         }
-        .fullScreenCover(isPresented: $show) {
-            CameraScreen(studio: Studio(draft: draft, camera: camera), settings: $work.panel)
+        .fullScreenCover(item: $destination) { target in
+            CameraScreen(studio: Studio(draft: draft, camera: target.camera), settings: $work.panel)
         }
     }
 
-    private func present(_ value: Bool) { editing = false; camera = value; show = true }
+    private func present(_ value: Bool) { editing = false; destination = Destination(camera: value) }
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -132,7 +135,7 @@ struct Editor: View {
                 .frame(minHeight: 165)
             HStack {
                 PasteButton(payloadType: String.self) { items in
-                    if let first = items.first { work.library.replace(first) }
+                    if let first = items.first { work.library.replace(first, pasted: true) }
                 }.buttonStyle(.bordered).tint(.mint)
                 Spacer()
                 if work.library.backup != nil { Button("Kumoa") { work.library.undo() }.frame(minHeight: 44) }

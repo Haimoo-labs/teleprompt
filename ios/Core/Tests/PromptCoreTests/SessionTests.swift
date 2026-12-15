@@ -52,5 +52,9 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(library.current.start, 2)
         XCTAssertEqual(library.current.language, "fi-FI")
         XCTAssertEqual(library.drafts[1], intro)
+        library.replace("ABC", pasted: true)
+        library.replace("XY", pasted: true)
+        library.undo()
+        XCTAssertEqual(library.current.text, "ABC")
     }
 }

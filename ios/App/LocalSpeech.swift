@@ -13,8 +13,10 @@ enum Engine: String {
            let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale),
            await SpeechTranscriber.installedLocales.contains(supported) { return .analyzer }
         #endif
-        if let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition,
-           recognizer.locale.language.languageCode == locale.language.languageCode { return .classic }
+        let tag = locale.identifier(.bcp47)
+        if SFSpeechRecognizer.supportedLocales().contains(where: { $0.identifier(.bcp47) == tag }),
+           let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition,
+           recognizer.locale.identifier(.bcp47) == tag { return .classic }
         return .manual
     }
 }
@@ -24,6 +26,7 @@ struct Phrase {
     let text: String
     let final: Bool
     let audioTime: Double
+    let wordEnd: Double?
     let delivered: Double
     let silence: Double
     let error: String?
@@ -35,8 +38,9 @@ func clockSeconds() -> Double { ProcessInfo.processInfo.systemUptime }
 final class SoundCopy {
     private var converter: AVAudioConverter?
     func pcm(_ sample: CMSampleBuffer) -> AVAudioPCMBuffer? {
-        guard let desc = sample.formatDescription, let format = Optional(AVAudioFormat(cmAudioFormatDescription: desc)),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sample.numSamples)) else { return nil }
+        guard let desc = sample.formatDescription else { return nil }
+        let format = AVAudioFormat(cmAudioFormatDescription: desc)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sample.numSamples)) else { return nil }
         buffer.frameLength = buffer.frameCapacity
         guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(sample.numSamples),
             into: buffer.mutableAudioBufferList) == noErr else { return nil }
@@ -81,7 +85,8 @@ final class LocalSpeech {
     private let copy = SoundCopy()
     private var task: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?
-    private var feed: ((AVAudioPCMBuffer) -> Void)?
+    private var feed: ((AVAudioPCMBuffer) -> Bool)?
+    private var origin: Double?
     private var cancel: (() -> Void)?
     private var epoch = UUID()
     private var listener = UUID()
@@ -110,7 +115,12 @@ final class LocalSpeech {
                 meterTime = arrival
             }
             guard age < 0.45, let feed else { return }
-            feed(pcm)
+            guard feed(pcm) else {
+                deliver("", true, error: "Äänen muunnos epäonnistui")
+                reset()
+                return
+            }
+            if origin == nil { origin = arrival - Double(pcm.frameLength) / pcm.format.sampleRate }
             if !active { ready(listener); active = true }
         }
     }
@@ -136,6 +146,7 @@ final class LocalSpeech {
     private func reset() {
         epoch = UUID()
         feed = nil
+        origin = nil
         cancel?()
         cancel = nil
         recognizer = nil
@@ -146,9 +157,10 @@ final class LocalSpeech {
         end = 0
     }
 
-    private func deliver(_ text: String, _ final: Bool, error: String? = nil) {
+    private func deliver(_ text: String, _ final: Bool, time: Double? = nil, error: String? = nil) {
+        let stamp = time.flatMap { value in value > 0 && value.isFinite ? origin.map { $0 + value } : nil }
         phrase(Phrase(listener: listener, text: text, final: final, audioTime: end,
-                      delivered: clockSeconds(), silence: end - lastSound, error: error))
+                      wordEnd: stamp, delivered: clockSeconds(), silence: end - lastSound, error: error))
     }
 
     private func classic(_ locale: Locale, _ hints: [String]) {
@@ -161,7 +173,9 @@ final class LocalSpeech {
         request.contextualStrings = hints
         let token = epoch
         feed = { [weak self] pcm in
-            if let audio = self?.copy.convert(pcm, to: request.nativeAudioFormat) { request.append(audio) }
+            guard let audio = self?.copy.convert(pcm, to: request.nativeAudioFormat) else { return false }
+            if audio.frameLength > 0 { request.append(audio) }
+            return true
         }
         task = service.recognitionTask(with: request) { [weak self] result, error in
             guard let self else { return }
@@ -169,7 +183,9 @@ final class LocalSpeech {
                 guard self.epoch == token else { return }
                 if let result {
                     self.attempts = 0
-                    self.deliver(result.bestTranscription.formattedString, result.isFinal)
+                    let text = result.bestTranscription
+                    let end = text.segments.last.map { $0.timestamp + $0.duration }
+                    self.deliver(text.formattedString, result.isFinal, time: end)
                 }
                 if result?.isFinal == true || error != nil {
                     self.reset()
@@ -197,13 +213,15 @@ final class LocalSpeech {
                 queue.async {
                     guard self.epoch == token else { input.finish(); return }
                     self.feed = { [weak self] pcm in
-                        guard let audio = self?.copy.convert(pcm, to: format) else { return }
+                        guard let audio = self?.copy.convert(pcm, to: format) else { return false }
+                        if audio.frameLength == 0 { return true }
                         if case .dropped = input.yield(AnalyzerInput(buffer: audio)) { self?.level(0, 0, 1) }
+                        return true
                     }
                 }
                 for try await result in module.results {
                     let text = String(result.text.characters)
-                    queue.async { if self.epoch == token { self.deliver(text, result.isFinal) } }
+                    queue.async { if self.epoch == token { self.deliver(text, result.isFinal, time: result.range.end.seconds) } }
                 }
             } catch {
                 queue.async { if self.epoch == token { self.deliver("", true, error: "Paikallinen puhemalli ei vastaa") } }

@@ -37,9 +37,9 @@ public struct Library: Codable {
         if drafts.isEmpty { drafts.append(Draft()) }
         index = min(index, drafts.count - 1)
     }
-    public mutating func replace(_ text: String) {
+    public mutating func replace(_ text: String, pasted: Bool = false) {
         let old = current.text
-        if !old.isEmpty && (text.isEmpty || (!text.contains(old) && abs(text.count - old.count) != 1)) {
+        if old != text && !old.isEmpty && (pasted || text.isEmpty || (!text.contains(old) && abs(text.count - old.count) != 1)) {
             backup = current
         }
         current.text = text

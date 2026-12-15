@@ -52,7 +52,6 @@ struct Panel: UIViewRepresentable {
     var revision = 0
     var paused = false
     var event: (String, Double, Double) -> Void = { _,_,_ in }
-    @Environment(\.accessibilityReduceMotion) var reduce
 
     static func pitch(_ settings: PanelSettings) -> CGFloat { ceil(settings.size * 1.46) }
     static func rows(_ text: String, _ settings: PanelSettings, _ width: CGFloat) -> [Row] {

@@ -59,7 +59,6 @@ final class Studio: ObservableObject {
     @Published var revision = 0
     @Published var exported = ""
     @Published var accessDenied = false
-    @Published var saved: [URL] = []
     let meter = Meter()
     private var countdown: Task<Void, Never>?
     private var attempt = UUID()
@@ -120,7 +119,6 @@ final class Studio: ObservableObject {
         trackingWarning = ""
         suspendReading()
         session.reading = .preparing
-        refreshFiles()
         let allowed = camera ? await AVCaptureDevice.requestAccess(for: .video) : true
         if !allowed {
             guard token == attempt else { return }
@@ -181,7 +179,8 @@ final class Studio: ObservableObject {
 
     private func sound(_ rms: Float, _ delay: Double, _ lost: Int) {
         lastMeter = clockSeconds()
-        meter.value = min(1, sqrt(Double(rms)) * 3)
+        let level = min(1, sqrt(Double(rms)) * 3)
+        meter.value += (level - meter.value) * (level > meter.value ? 0.65 : 0.3)
         if lost > 0 || delay > 0.1 { log("tunnistusjono", delay, Double(lost)) }
         if rms > 0.006 && session.reading == .listening && lastMeter - lastMatch > 3 {
             session.reading = .searching
@@ -218,6 +217,9 @@ final class Studio: ObservableObject {
                 if advanced {
                     self.reader = next
                     self.lastMatch = clockSeconds()
+                    if let end = p.wordEnd, end <= self.lastMatch {
+                        self.log("sanan_loppuarvio", self.lastMatch - end)
+                    }
                     self.session.reading = next.complete ? .complete : .listening
                 }
                 self.log(next.decision, clockSeconds() - p.delivered)
@@ -293,7 +295,12 @@ final class Studio: ObservableObject {
 
     private func confirmed(_ id: UUID, _ issue: String) {
         guard session.take == id, !session.idle else { return }
-        if !issue.isEmpty { warning = issue; log("kirjoitusvirhe"); return }
+        if !issue.isEmpty {
+            warning = issue
+            log("kirjoitusvirhe")
+            if issue == "Kirjoitus ei käynnistynyt" { stop(interrupted: true) }
+            return
+        }
         guard session.video == .starting else { return }
         session.started(id)
         started = Date()
@@ -324,7 +331,6 @@ final class Studio: ObservableObject {
         take = result
         exported = ""
         log(result.warning == nil ? "tallennettu" : "tarkista", result.seconds)
-        refreshFiles()
         endBackground()
         if closing { close() }
         else if resuming { resume() }
@@ -358,11 +364,6 @@ final class Studio: ObservableObject {
         watchdog?.cancel()
         capture.shutdown()
         exit?()
-    }
-
-    private func refreshFiles() {
-        saved = (try? FileManager.default.contentsOfDirectory(at: Take.folder, includingPropertiesForKeys: nil))?
-            .filter { $0.pathExtension == "mov" } ?? []
     }
 
     func export(_ result: Take) async {
