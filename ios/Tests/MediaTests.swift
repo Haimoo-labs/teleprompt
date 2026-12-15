@@ -63,6 +63,8 @@ final class MediaTests: XCTestCase {
                 }
             }
             XCTAssertEqual(take.warning != nil, interrupted, take.warning ?? "")
+            let reopened = await Take.inspect(take.url, interrupted: false)
+            XCTAssertEqual(reopened.warning != nil, interrupted)
             XCTAssertEqual(take.seconds, 1.2, accuracy: 0.1)
             let asset = AVURLAsset(url: take.url)
             let tracks = try await asset.load(.tracks)

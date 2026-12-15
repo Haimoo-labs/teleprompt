@@ -58,7 +58,32 @@ final class DeviceTests: XCTestCase {
     }
 
     @MainActor
-    func testPrivateLog() {
+    func testPauseAndStaleResults() async throws {
+        let studio = Studio(draft: Library().current, camera: true)
+        studio.ready = true
+        let id = try XCTUnwrap(studio.session.begin(seconds: 0))
+        studio.session.started(id)
+        studio.session.reading = .listening
+        let old = studio.session.listener
+        studio.pause()
+        XCTAssertEqual(studio.session.video, .recording)
+        XCTAssertEqual(studio.session.reading, .paused)
+        studio.move(1)
+        let position = studio.reader.position
+        XCTAssertGreaterThan(position, 0)
+        studio.pause()
+        XCTAssertNotEqual(studio.session.listener, old)
+        studio.capture.speech.phrase(Phrase(listener: old, text: "Tänään paahdamme kahvia", final: true,
+            audioTime: clockSeconds(), wordEnd: nil, delivered: clockSeconds(), silence: 0, error: nil))
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(studio.reader.position, position)
+        XCTAssertEqual(studio.session.video, .recording)
+        studio.move(0)
+        XCTAssertEqual(studio.reader.position, 0)
+    }
+
+    @MainActor
+    func testPrivateLog() async {
         let met = Metrics.shared
         met.delete()
         let studio = Studio(draft: Library().current, camera: false)

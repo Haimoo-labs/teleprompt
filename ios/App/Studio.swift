@@ -129,6 +129,7 @@ final class Studio: ObservableObject {
         }
         guard token == attempt else { return }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
+            guard token == attempt else { return }
             accessDenied = true
             warning = "Mikrofonilupa puuttuu"
             session.reading = .manual
@@ -136,6 +137,7 @@ final class Studio: ObservableObject {
         }
         guard token == attempt else { return }
         let possible = await Engine.local(draft.language)
+        guard token == attempt else { return }
         if possible == .manual {
             engine = .manual
             trackingWarning = "Paikallinen malli puuttuu. Käytä rivipainikkeita."
@@ -143,6 +145,7 @@ final class Studio: ObservableObject {
             let granted = await withCheckedContinuation { wait in
                 SFSpeechRecognizer.requestAuthorization { wait.resume(returning: $0 == .authorized) }
             }
+            guard token == attempt else { return }
             engine = granted ? possible : .manual
             if !granted {
                 accessDenied = true
@@ -179,6 +182,7 @@ final class Studio: ObservableObject {
 
     private func sound(_ rms: Float, _ delay: Double, _ lost: Int) {
         lastMeter = clockSeconds()
+        if warning == "Mikrofonilta ei tule ääntä" { warning = "" }
         let level = min(1, sqrt(Double(rms)) * 3)
         meter.value += (level - meter.value) * (level > meter.value ? 0.65 : 0.3)
         if lost > 0 || delay > 0.1 { log("tunnistusjono", delay, Double(lost)) }

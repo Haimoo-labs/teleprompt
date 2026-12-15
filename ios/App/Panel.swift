@@ -87,19 +87,19 @@ struct Panel: UIViewRepresentable {
                 motion = Motion(pitch: pitch, offset: Double(first) * pitch)
                 hit = nil
             }
-            if previous?.paused != next.paused { motion.pause(next.paused, at: now) }
+            if previous?.paused != next.paused || previous?.revision != next.revision { motion.pause(next.paused, at: now) }
             let target = next.reader.target(visible: next.settings.rows, first: first) * pitch
             if !next.paused && target > motion.target {
                 hit = clockSeconds()
                 moved = false
                 motion.aim(target, at: now)
-                if link == nil {
-                    let display = CADisplayLink(target: self, selector: #selector(frame(_:)))
-                    display.add(to: .main, forMode: .common)
-                    link = display
-                }
             }
-            if next.paused { stop() }
+            if motion.moving && link == nil {
+                let display = CADisplayLink(target: self, selector: #selector(frame(_:)))
+                display.add(to: .main, forMode: .common)
+                link = display
+            }
+            if next.paused { stop(); hit = nil }
             setNeedsDisplay()
         }
 

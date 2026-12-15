@@ -22,7 +22,7 @@ struct Take: Identifiable {
             if video.isEmpty { reason = "Kuvaraita puuttuu" }
             else if audio.isEmpty { reason = "Ääniraita puuttuu" }
             else if !playable || seconds <= 0 { reason = "Ottoa ei voi toistaa" }
-            else if interrupted { reason = "Osittainen otto · tarkista loppu" }
+            else if interrupted || url.lastPathComponent.hasSuffix("-kesken.mov") { reason = "Osittainen otto · tarkista loppu" }
         } catch { reason = "Tiedostoa ei voitu tarkistaa" }
         return Take(url: url, seconds: seconds, warning: reason)
     }
@@ -45,7 +45,7 @@ final class Movie {
         self.id = id
         self.notify = notify
         try FileManager.default.createDirectory(at: Take.folder, withIntermediateDirectories: true)
-        url = Take.folder.appending(path: id.uuidString + ".mov")
+        url = Take.folder.appending(path: id.uuidString + "-kesken.mov")
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         writer.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
     }
@@ -113,7 +113,15 @@ final class Movie {
     func finish(interrupted: Bool, completion: @escaping (UUID, Take) -> Void) {
         let inspect = { [self] in
             let damaged = interrupted || partial || !confirmed || writer.status != .completed
-            Task { completion(self.id, await Take.inspect(self.url, interrupted: damaged)) }
+            var file = url
+            if !damaged {
+                let finished = Take.folder.appending(path: id.uuidString + ".mov")
+                do {
+                    try FileManager.default.moveItem(at: url, to: finished)
+                    file = finished
+                } catch { /* The original stays in history with a warning. */ }
+            }
+            Task { completion(self.id, await Take.inspect(file, interrupted: damaged)) }
         }
         if writer.status == .writing {
             video?.markAsFinished()

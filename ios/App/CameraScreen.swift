@@ -40,8 +40,12 @@ struct CameraScreen: View {
                     }.padding(.horizontal, 10).frame(maxHeight: .infinity, alignment: .top)
                 } else {
                     VStack(spacing: 0) {
-                        top(span)
-                        Spacer(minLength: 4)
+                        if idle && (studio.take != nil || !studio.warning.isEmpty || !studio.trackingWarning.isEmpty) {
+                            ScrollView { top(span).frame(maxWidth: .infinity) }
+                        } else {
+                            top(span)
+                            Spacer(minLength: 4)
+                        }
                         controls
                     }.padding(.horizontal, 10)
                 }
@@ -170,8 +174,13 @@ struct CameraScreen: View {
                 }
             }.frame(height: 46)
             HStack(spacing: 8) {
-                if studio.manual && !paused {
-                    action("Palaa alkuun") { studio.move(0) }.disabled(!idle)
+                if studio.manual && !paused && idle && studio.camera && studio.ready && studio.reader.position > 0 {
+                    Menu("Aloitus") {
+                        Button("Jatka tästä") { studio.begin(new: false, delay: settings.delay) }
+                        Button("Palaa alkuun") { studio.move(0) }
+                    }.frame(maxWidth: .infinity, minHeight: 46)
+                } else if studio.manual && !paused && idle {
+                    action("Palaa alkuun") { studio.move(0) }
                 } else {
                     action(paused ? "Jatka tekstiä" : "Tekstitauko") { studio.pause() }
                         .disabled(counting || video == .finishing || video == .starting)

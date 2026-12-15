@@ -91,6 +91,38 @@ final class ReadingTests: XCTestCase {
         XCTAssertEqual(m.offset, 180)
     }
 
+    func testFastTargets() {
+        for pitch in [72.0, 90.0, 120.0] {
+            for hz in [60, 90, 120] {
+                var motion = Motion(pitch: pitch)
+                var previous = 0, catchup = -1, hits = 0, stops = 0
+                var gap = 0.0, peak = 0.0, acceleration = 0.0
+                for frame in 1...8*hz {
+                    let ms = Int((Double(frame * 1000) / Double(hz)).rounded())
+                    if hits < 6 && ms >= (hits + 1) * 162 {
+                        hits += 1
+                        motion.aim(pitch * Double(hits), at: hits * 162)
+                        gap = max(gap, motion.target - motion.offset)
+                    }
+                    let speed = motion.speed, before = motion.offset
+                    motion.frame(ms)
+                    XCTAssertGreaterThanOrEqual(motion.offset, before)
+                    XCTAssertLessThanOrEqual(motion.offset, motion.target)
+                    peak = max(peak, motion.speed)
+                    acceleration = max(acceleration, (motion.speed - speed) * 1000 / Double(ms - previous))
+                    if hits < 6 && speed > 0 && !motion.moving { stops += 1 }
+                    if catchup < 0 && motion.offset >= 5.8 * pitch { catchup = ms - 6 * 162 }
+                    previous = ms
+                }
+                XCTAssertEqual(stops, 0)
+                XCTAssertEqual(motion.offset, 6 * pitch)
+                XCTAssertLessThanOrEqual(peak, 2.1 * pitch)
+                XCTAssertLessThanOrEqual(acceleration, 4.001 * pitch)
+                print(String(format: "FAST,%.0f,%d,%.2f,%.2f,%.2f,%d,%d", pitch, hz, peak, acceleration, gap, catchup, stops))
+            }
+        }
+    }
+
     func testAndroidReplay() throws {
         let android = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../Results/android.csv")
