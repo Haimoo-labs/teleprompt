@@ -52,6 +52,8 @@ Järjestelmä
 Intel- tai AMD-suoritin, .NET Framework 4.8 sekä Microsoft Visual C++ v14 Runtime x64.
 Pura kaikki tiedostot yhdessä. Ohjelma käyttää CPU:ta. Puhemalli sisältyy pakettiin.
 Mikrofonin ääni ja käsikirjoitus käsitellään muistissa omalla koneella.
+.NET Framework on Windowsin osa. Sen tietoturvakorjaukset tulevat Windows Updatesta,
+joten pidä Windows ajan tasalla. Ohjelma ei käytä verkkoa.
 
 Jos mikrofoni puuttuu, salli Windowsin asetuksista mikrofonin käyttö työpöytäsovelluksille,
 kytke laite ja paina Päivitä lista. Jos puhekirjaston lataus epäonnistuu, tarkista että
