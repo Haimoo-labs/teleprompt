@@ -48,6 +48,8 @@ class Aligner(val lines: List<String>) {
         resetPartial()
     }
 
+    val progress get() = if (words.isEmpty()) 0f else position.toFloat() / words.size
+
     val lineProgress: Double
         get() {
             if (lines.isEmpty()) return 0.0

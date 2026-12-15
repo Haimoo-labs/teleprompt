@@ -1,6 +1,5 @@
 package fi.kameraprompti
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
@@ -8,26 +7,21 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.os.SystemClock
 import android.util.TypedValue
-import android.view.MotionEvent
 import android.view.View
 import fi.kameraprompti.core.Aligner
 import fi.kameraprompti.core.PromptLayout
 import fi.kameraprompti.core.PromptMotion
 import fi.kameraprompti.core.Words
-import kotlin.math.abs
 
-/** Näyttää edellisen, nykyisen ja kolme seuraavaa riviä. */
+/** Four rows near the lens. Playback controls live outside this non-interactive surface. */
 class PromptView(
     context: Context,
     private val script: String,
-    private val onTap: () -> Unit,
-    private val onSwipe: (Int) -> Unit,
+    private val textSettings: TextSettings,
     private val onMotion: (String) -> Unit,
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
-    private var downX = 0f
-    private var downY = 0f
     private var drawn: ((Long?) -> Unit)? = null
 
     private lateinit var rows: PromptLayout
@@ -47,9 +41,19 @@ class PromptView(
         private set
 
     init {
-        setBackgroundColor(Color.argb(205, 14, 20, 32))
-        contentDescription = "Prompteri. Napauta taukoa tai jatka, pyyhkäise vaihtaaksesi riviä."
-        isClickable = true
+        paint.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        contentDescription = "Käsikirjoitus"
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        paint.textSize = promptSize()
+        val h = (4 * maxOf(paint.fontSpacing * 1.18f, paint.textSize * 1.43f)).toInt()
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), resolveSize(h, heightMeasureSpec))
+    }
+
+    fun resize() {
+        requestLayout()
+        layoutScript()
     }
 
     fun refresh(onDrawn: ((Long?) -> Unit)? = null) {
@@ -100,10 +104,10 @@ class PromptView(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (paint.textSize != promptSize()) layoutScript()
+        if (paint.textSize != promptSize()) resize()
     }
 
-    private fun promptSize() = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 20f, resources.displayMetrics)
+    private fun promptSize() = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSettings.size.toFloat(), resources.displayMetrics)
 
     private fun layoutScript() {
         if (width <= 0 || height <= 0) return
@@ -139,18 +143,15 @@ class PromptView(
             val text = current.lines[index]
             val center = rows.center(index)
             val distance = (center - shift - rows.marker) / rows.pitch
-            val emphasis = (1.0 - abs(distance)).coerceAtLeast(0.0)
-            val alpha = if (distance < 0) 110 else 230
-            paint.color = Color.argb(alpha, 200, 210, 230)
-            paint.textScaleX = scales[index]
-            val y = center.toFloat() - baseline
-            canvas.drawText(text, 18 * density, y, paint)
-            if (emphasis > 0) {
-                paint.color = Color.argb((255 * emphasis).toInt(), 255, 255, 255)
-                paint.isFakeBoldText = true
-                canvas.drawText(text, 18 * density, y, paint)
-                paint.isFakeBoldText = false
+            // Fade out the previous line before it clips at the top of the panel.
+            val alpha = when {
+                distance < -0.25 -> (255 * (distance + 0.55) / 0.30).coerceIn(0.0, 255.0)
+                distance <= 0.45 -> 255.0
+                else -> (255 - (distance - 0.45) * 67).coerceAtLeast(80.0)
             }
+            paint.color = Color.argb(alpha.toInt(), 255, 255, 255)
+            paint.textScaleX = scales[index]
+            canvas.drawText(text, 18 * density, center.toFloat() - baseline, paint)
             paint.textScaleX = 1f
         }
         canvas.restore()
@@ -174,28 +175,5 @@ class PromptView(
             scheduled = true
             postOnAnimation(nextFrame)
         }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            downX = event.x
-            downY = event.y
-        } else if (event.actionMasked == MotionEvent.ACTION_UP) {
-            val x = event.x - downX
-            val y = event.y - downY
-            if (abs(x) > 38 * density && abs(x) > abs(y)) {
-                onSwipe(if (x < 0) 1 else -1)
-            } else if (abs(x) < 20 * density && abs(y) < 20 * density) {
-                performClick()
-            }
-        }
-        return true
-    }
-
-    override fun performClick(): Boolean {
-        super.performClick()
-        onTap()
-        return true
     }
 }

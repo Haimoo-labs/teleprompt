@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Replay Bench recognition events against simulated display clocks. No camera or Android rendering. */
 class MotionReplay {
-    private static final PromptLayout layout = new PromptLayout(540, 72f);
+    private static final PromptLayout layout = new PromptLayout(432, 72f);
 
     public static void main(String[] args) throws Exception {
         var cases = new LinkedHashMap<String,List<String[]>>();
@@ -23,7 +23,8 @@ class MotionReplay {
     static void replay(String name, Aligner reader, List<String[]> events, int hz) {
         var motion = new PromptMotion(layout.getPitch());
         int index = 0, hits = 0, changes = 0;
-        double maxStep = 0, maxLag = 0;
+        double maxStep = 0, maxLag = 0, peak = 0;
+        int stops = 0;
         long lastTarget = 0, lastMove = 0;
         long end = Math.round(Double.parseDouble(events.get(events.size()-1)[3])) + 2000;
         for (int frame = 0; ; frame++) {
@@ -45,16 +46,21 @@ class MotionReplay {
                 if (reader.getLine()+1 != Integer.parseInt(event[5])) throw new AssertionError(name);
             }
             double before = motion.getOffset();
+            double previousSpeed = motion.getSpeed();
             if (motion.getMoving()) motion.frame(now);
+            peak = Math.max(peak, motion.getSpeed() / layout.getPitch());
+            if (peak > 2.100001) throw new AssertionError(name + " speed limit");
+            if (motion.getSpeed() == 0 && previousSpeed > 0 &&
+                    motion.getTarget() < (reader.getLines().size()-1)*layout.getPitch()) stops++;
             double step = (motion.getOffset() - before) / layout.getPitch();
-            if (step < 0 || step > 5.0 / hz + 0.01 || motion.getOffset() > motion.getTarget())
+            if (step < 0 || step > 2.1 / hz + 0.01 || motion.getOffset() > motion.getTarget())
                 throw new AssertionError(name + " invalid step " + step);
             if (step > 0) lastMove = now;
             maxStep = Math.max(maxStep, step);
             maxLag = Math.max(maxLag, (motion.getTarget()-motion.getOffset()) / layout.getPitch());
         }
         if (motion.getMoving() || motion.getTarget() != motion.getOffset()) throw new AssertionError(name);
-        System.out.printf(Locale.ROOT,"%s %d Hz, %d hits, %d changes, max step %.4f rows, max gap %.3f rows, settled %d ms after last target%n",
-            name, hz, hits, changes, maxStep, maxLag, lastMove-lastTarget);
+        System.out.printf(Locale.ROOT,"%s %d Hz, %d hits, %d changes, max step %.4f rows, max gap %.3f rows, settled %d ms after last target, peak %.3f rows/s, %d stops before end%n",
+            name, hz, hits, changes, maxStep, maxLag, lastMove-lastTarget, peak, stops);
     }
 }

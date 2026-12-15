@@ -13,8 +13,8 @@ android {
         applicationId = "fi.kameraprompti"
         minSdk = 29
         targetSdk = 35
-        versionCode = 130
-        versionName = "1.3.0"
+        versionCode = 140
+        versionName = "1.4.0"
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -35,6 +35,8 @@ android {
     androidResources {
         noCompress += "bin"
     }
+
+    testOptions.unitTests.isIncludeAndroidResources = true
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -58,6 +60,7 @@ dependencies {
     implementation("androidx.camera:camera-video:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
 
+    testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }

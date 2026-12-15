@@ -4,7 +4,7 @@ Puhetta seuraavan teleprompterin Windows-, Android- ja Safari-prototyypit sekä 
 
 | Kansio | Sisältö |
 | --- | --- |
-| [sovellus](sovellus/VIERITYS.md) | Kameraprompti Android 1.3.0, oma kamera, puheenseuranta ja mittaus |
+| [sovellus](sovellus/1.4.0.md) | Kameraprompti Android 1.4.0, oma kamera, puheenseuranta ja mittaus |
 | [windows](windows/) | Windows 0.3:n alkuperäinen C#- ja C-lähdekoodi, ohje ja lisenssit |
 | [android](android/) | Android 0.6:n APK:sta palautetut Java-tiedostot ja resurssit |
 | [safari](safari/) | iPhonella kokeillun selainversion lähdekoodi |

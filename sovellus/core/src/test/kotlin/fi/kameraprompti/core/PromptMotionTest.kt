@@ -4,7 +4,7 @@ import kotlin.math.roundToLong
 import kotlin.test.*
 
 class PromptMotionTest {
-    private val layout = PromptLayout(540, 70f)
+    private val layout = PromptLayout(432, 70f)
     private val pitch = layout.pitch
 
     @Test fun wordsAdvanceButRejectedAndRepeatedPartialsDoNot() {
@@ -46,7 +46,7 @@ class PromptMotionTest {
         m.aim(4 * pitch, 190)
         m.aim(3 * pitch, 200)
         assertEquals(4 * pitch, m.target)
-        for (now in 210L..2400L step 16) {
+        for (now in 210L..3300L step 16) {
             val before = m.offset
             m.frame(now)
             assertTrue(m.offset in before..m.target)
@@ -74,11 +74,11 @@ class PromptMotionTest {
         assertEquals(0.0, m.speed)
         assertFalse(m.moving)
         m.aim(pitch, 60_100)
-        for (now in 60_116L..60_308L step 16) m.frame(now)
+        for (now in 60_116L..60_500L step 16) m.frame(now)
         val cruising = m.speed
-        for (now in 60_324L..60_516L step 16) m.frame(now)
+        for (now in 60_516L..60_788L step 16) m.frame(now)
         assertTrue(m.speed > 0 && m.speed < cruising)
-        for (now in 60_532L..62_000L step 16) m.frame(now)
+        for (now in 60_804L..62_000L step 16) m.frame(now)
         assertEquals(pitch, m.offset)
         assertFalse(m.moving)
         m.frame(200_000)
@@ -138,12 +138,33 @@ class PromptMotionTest {
     @Test fun delayedFramesStayBoundedAndCatchUp() {
         val m = PromptMotion(pitch)
         m.aim(2 * pitch, 0)
-        for (t in 1L..40L) {
+        for (t in 1L..65L) {
             val before = m.offset
             m.frame(100 * t)
-            assertTrue(m.offset - before in 0.0..0.21 * pitch)
+            assertTrue(m.offset - before in 0.0..0.085 * pitch)
         }
         assertEquals(m.target, m.offset)
         assertFalse(m.moving)
+    }
+
+    @Test fun obeysRateAndAccelerationLimitsEvenOnLargeSkips() {
+        for (hz in listOf(60, 90, 120)) {
+            val m = PromptMotion(pitch)
+            var last = 0L
+            m.aim(pitch * 6, 0)
+            for (i in 1..hz * 6) {
+                val now = (i * 1000.0 / hz).roundToLong()
+                val dt = (now - last) / 1000.0
+                val speed = m.speed / pitch
+                val before = m.offset
+                m.frame(now)
+                val accel = (m.speed / pitch - speed) / dt
+                assertTrue(m.speed / pitch <= 2.100001)
+                assertTrue(accel in -5.00001..4.00001, "accel=$accel hz=$hz t=$now")
+                assertTrue(m.offset - before in 0.0..(2.10001 * pitch * dt))
+                last = now
+            }
+            assertFalse(m.moving)
+        }
     }
 }

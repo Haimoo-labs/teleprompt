@@ -24,7 +24,7 @@ class Snapshot(
 class Microphone(
     private val filming: Boolean,
     private val streaming: Boolean,
-    private val onSpeech: (Boolean, Long) -> Unit,
+    private val onSpeech: (Boolean, Long, Float) -> Unit,
     private val onSnapshot: (Snapshot) -> Unit,
     private val onMeter: (Long, String, Boolean) -> Unit,
     private val onError: (String) -> Unit,
@@ -140,7 +140,7 @@ class Microphone(
             since += samples.size
             val speech = gate.isSpeech(samples)
             if (speech) { lastSpeech = end; speechFrames++ }
-            onSpeech(speech, end)
+            onSpeech(speech, end, gate.level)
             for (i in 0 until count) peak = maxOf(peak, abs(buffer[i].toInt()))
             val now = SystemClock.elapsedRealtime()
             if (now >= checkAt) {
