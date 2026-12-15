@@ -18,7 +18,7 @@ Alkuperäiset paketit saat komennolla `python3 paketit/palauta.py all --output j
 
 ## Testaus
 
-Windows-prototyypin asennuspaketin ohje on [LUE-MINUT.txt](windows/LUE-MINUT.txt). C#-projektin viittaukset odottavat paketin DLL-tiedostoja ja paikallista puhemallia Windows-kansiossa.
+Windows-prototyypin asennuspaketin ohje on [LUE-MINUT.txt](windows/LUE-MINUT.txt). C#-projektin viittaukset odottavat paketin DLL-tiedostoja ja paikallista puhemallia Windows-kansiossa. Windows-versio käyttää .NET Framework 4.8:aa, joka on Windowsin osa: tietoturvakorjaukset tulevat Windows Updatesta, eikä ohjelma käytä verkkoa.
 
 Safari-version voi avata HTTPS-palvelimella. Laita `safari/` palvelimen juureen ja avaa `index.html`. Mikrofonitesti edellyttää selaimelta puheentunnistustukea ja lupaa mikrofonin käyttöön. Safari-versio on selainprototyyppi, ja iOS-kokeilun lähdepalvelimen asetukset ovat sen omassa repossa.
 
